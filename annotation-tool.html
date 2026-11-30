@@ -98,6 +98,7 @@
   </div>
   <div class="toolbar">
     <button class="btn" id="btnTemplate">下载玩法列表模板</button>
+    <button class="btn" id="btnPreset">载入预设玩法</button>
     <button class="btn btn-primary" id="btnUpload">上传玩法列表</button>
     <button class="btn btn-success" id="btnExport" disabled>下载标注结果</button>
     <button class="btn btn-ghost-danger" id="btnClear">清空数据</button>
@@ -155,6 +156,22 @@ const FIELDS = [
 ];
 const normOptions = f => f.options.map(o => typeof o === 'string' ? {label:o,desc:''} : o);
 const fieldByKey = Object.fromEntries(FIELDS.map(f => [f.key, f]));
+
+/* 预设玩法列表（来自「玩法列表模板.xlsx」，共 12 个玩法） */
+const PRESET_PLAYLIST = [
+  { modid:'1403666230170169088', name:'黑盒鬼校' },
+  { modid:'1406333527406027520', name:'末世轮回成枪神' },
+  { modid:'1413967312951720704', name:'神兽之力' },
+  { modid:'1411209728594307584', name:'超级驾驶员' },
+  { modid:'1409799053764496128', name:'和平桌球' },
+  { modid:'1397022843007423744', name:'逃离海啸偷脑红' },
+  { modid:'1402382576057900544', name:'真3D御剑修仙' },
+  { modid:'1403755068279301376', name:'标枪之王' },
+  { modid:'1405476029891464448', name:'坏蛋快走开' },
+  { modid:'1404290366679637504', name:'摸鱼打怪升升级' },
+  { modid:'1414031421003021824', name:'魔王狩猎' },
+  { modid:'1404401455229661440', name:'巨堡碾火星' }
+];
 
 let playlist = [];
 let annotations = {};
@@ -354,10 +371,23 @@ function exportResult(){
 }
 
 /* 初始化 */
+function loadPreset(keepAnnotations){
+  const old = keepAnnotations ? annotations : {};
+  playlist = PRESET_PLAYLIST.map(p => ({modid:p.modid, name:p.name}));
+  annotations = {};
+  playlist.forEach(p => { annotations[p.modid] = old[p.modid] || emptyValue(); });
+  currentModid = playlist[0].modid;
+  saveState(); renderList(); renderForm(); updateStats();
+}
 $('#btnUpload').onclick=()=>$('#fileInput').click();
 $('#fileInput').onchange=e=>{ if(e.target.files[0]) readFile(e.target.files[0]); e.target.value=''; };
 $('#btnTemplate').onclick=downloadTemplate;
 $('#btnExport').onclick=exportResult;
+$('#btnPreset').onclick=()=>{
+  if(!confirm(`恢复为预设的 ${PRESET_PLAYLIST.length} 个玩法？已填写的标注将按 modid 保留。`)) return;
+  loadPreset(true);
+  toast(`已载入预设玩法（${PRESET_PLAYLIST.length} 个）`,'success');
+};
 $('#btnClear').onclick=()=>{
   if(!confirm('确定清空所有玩法与标注数据？此操作不可恢复。')) return;
   playlist=[]; annotations={}; currentModid=null;
@@ -365,8 +395,14 @@ $('#btnClear').onclick=()=>{
   toast('数据已清空');
 };
 $('#search').addEventListener('input',renderList);
-if(loadState() && playlist.length){ currentModid=playlist[0].modid; renderList(); renderForm(); }
-else { renderList(); renderForm(); }
+if(loadState() && playlist.length){
+  // 有本地保存的数据时优先使用（含标注进度）
+  currentModid=playlist[0].modid; renderList(); renderForm();
+} else {
+  // 首次打开：自动载入预设玩法列表
+  loadPreset(false);
+  renderList(); renderForm();
+}
 updateStats();
 bindDropZone();
 </script>
