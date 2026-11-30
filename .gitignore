@@ -1,0 +1,22 @@
+# 系统与工具
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器 / IDE
+.vscode/
+.idea/
+.codebuddy/
+*.swp
+
+# 依赖与临时文件
+node_modules/
+__pycache__/
+*.pyc
+build_template.py
+*.log
+*.tmp
+
+# 本地标注数据导出（含业务数据，不入库）
+玩法标注结果_*.xlsx
+玩法列表*.xlsx

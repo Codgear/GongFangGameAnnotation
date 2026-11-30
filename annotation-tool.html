@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工坊玩法细粒度标注工具</title>
+<script src="xlsx.full.min.js"></script>
+<style>
+  :root{--primary:#4f46e5;--primary-hover:#4338ca;--primary-soft:#eef2ff;--bg:#f1f5f9;--card:#fff;--border:#e2e8f0;--text:#0f172a;--text-2:#64748b;--text-3:#94a3b8;--green:#10b981;--green-soft:#ecfdf5;--amber:#f59e0b;--red:#ef4444;--radius:12px;--shadow:0 1px 2px rgba(15,23,42,.06),0 1px 3px rgba(15,23,42,.1);--shadow-lg:0 10px 30px rgba(15,23,42,.12)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.6}
+  button{font-family:inherit;cursor:pointer}
+  header{background:var(--card);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;position:sticky;top:0;z-index:50}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#4f46e5);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700}
+  .brand h1{font-size:18px;font-weight:700}
+  .brand .sub{font-size:12px;color:var(--text-2)}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:9px;font-size:13px;font-weight:600;border:1px solid var(--border);background:var(--card);color:var(--text);transition:all .15s}
+  .btn:hover{border-color:#cbd5e1;background:#f8fafc}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn-primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+  .btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+  .btn-success{background:var(--green);color:#fff;border-color:var(--green)}
+  .btn-success:hover{background:#059669;border-color:#059669}
+  .btn-ghost-danger{color:var(--red)}
+  .btn-ghost-danger:hover{background:#fef2f2;border-color:#fecaca}
+  .stats{display:flex;gap:20px;align-items:center;padding:12px 24px;background:var(--card);border-bottom:1px solid var(--border);font-size:13px}
+  .stat{display:flex;align-items:center;gap:8px;color:var(--text-2)}
+  .stat b{font-size:16px;color:var(--text)}
+  .progress-wrap{flex:1;max-width:360px;margin-left:auto}
+  .progress-label{display:flex;justify-content:space-between;font-size:12px;color:var(--text-2);margin-bottom:4px}
+  .progress-bar{height:8px;background:#eef2f7;border-radius:999px;overflow:hidden}
+  .progress-fill{height:100%;background:linear-gradient(90deg,#6366f1,#4f46e5);border-radius:999px;transition:width .3s}
+  main{display:flex;height:calc(100vh - 118px)}
+  aside{width:340px;flex-shrink:0;background:var(--card);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+  .aside-head{padding:14px 16px 10px;border-bottom:1px solid var(--border)}
+  .search{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:9px;font-size:13px;outline:none}
+  .search:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+  #playlist{flex:1;overflow-y:auto;padding:8px}
+  .play-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:9px;cursor:pointer;border:1px solid transparent;transition:all .12s}
+  .play-item:hover{background:#f8fafc}
+  .play-item.active{background:var(--primary-soft);border-color:#c7d2fe}
+  .play-item .idx{width:22px;height:22px;border-radius:6px;background:#f1f5f9;color:var(--text-2);font-size:11px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+  .play-item.active .idx{background:var(--primary);color:#fff}
+  .play-item .info{flex:1;min-width:0}
+  .play-item .name{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .play-item .modid{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .done-badge{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+  .done-badge.full{background:var(--green)}
+  .done-badge.partial{background:var(--amber)}
+  .done-badge.empty{background:#e2e8f0}
+  .empty-hint{padding:30px 20px;text-align:center;color:var(--text-3);font-size:13px}
+  section{flex:1;overflow-y:auto;padding:24px;min-width:0}
+  .form-container{max-width:900px;margin:0 auto}
+  .form-head{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px;display:flex;align-items:center;gap:14px}
+  .form-head .f-name{font-size:18px;font-weight:700}
+  .form-head .f-modid{font-size:13px;color:var(--text-2);font-family:ui-monospace,Menlo,Consolas,monospace}
+  .nav-btns{margin-left:auto;display:flex;gap:8px}
+  .nav-btn{padding:7px 13px;border-radius:8px;border:1px solid var(--border);background:#fff;font-size:13px;font-weight:600;color:var(--text)}
+  .nav-btn:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+  .nav-btn:disabled{opacity:.4;cursor:not-allowed}
+  .field{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin-bottom:14px}
+  .field-head{display:flex;align-items:flex-start;gap:8px;margin-bottom:12px}
+  .field-title{font-weight:600;font-size:14px}
+  .field-remark{font-size:12px;color:var(--text-2);margin-top:2px}
+  .tag{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:600;flex-shrink:0;margin-left:auto}
+  .tag.single{background:var(--primary-soft);color:var(--primary)}
+  .tag.multi{background:var(--green-soft);color:#059669}
+  .tag.text{background:#f1f5f9;color:var(--text-2)}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{padding:7px 14px;border-radius:999px;border:1px solid var(--border);background:#fff;font-size:13px;color:var(--text);transition:all .12s}
+  .chip:hover{border-color:var(--primary);color:var(--primary)}
+  .chip.selected{background:var(--primary);border-color:var(--primary);color:#fff}
+  .chip.selected.multi{background:var(--green);border-color:var(--green)}
+  .chip .order{display:inline-flex;width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.28);align-items:center;justify-content:center;font-size:10px;margin-right:5px;font-weight:700}
+  .text-input,textarea.text-input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:9px;font-size:13px;font-family:inherit;outline:none;resize:vertical}
+  .text-input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+  .free-row{display:flex;gap:8px;margin-top:10px}
+  .free-row .text-input{width:auto;flex:1;max-width:280px}
+  .hint-inline{font-size:12px;color:var(--amber);margin-top:8px}
+  .hint-inline.hidden{display:none}
+  .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:11px 20px;border-radius:10px;font-size:13px;box-shadow:var(--shadow-lg);z-index:999;opacity:0;pointer-events:none;transition:opacity .2s}
+  .toast.show{opacity:1}
+  .toast.error{background:#dc2626}
+  .toast.success{background:#059669}
+  .drop-zone{border:2px dashed #cbd5e1;border-radius:var(--radius);padding:26px;text-align:center;color:var(--text-2);margin:24px auto;cursor:pointer;transition:all .15s;max-width:560px}
+  .drop-zone:hover,.drop-zone.drag{border-color:var(--primary);background:var(--primary-soft);color:var(--primary)}
+  @media (max-width:860px){main{flex-direction:column;height:auto}aside{width:100%;max-height:260px;border-right:none;border-bottom:1px solid var(--border)}section{height:auto}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">玩</div>
+    <div><h1>工坊玩法细粒度标注工具</h1><div class="sub">基于「标注体系」的玩法标签在线标注</div></div>
+  </div>
+  <div class="toolbar">
+    <button class="btn" id="btnTemplate">下载玩法列表模板</button>
+    <button class="btn btn-primary" id="btnUpload">上传玩法列表</button>
+    <button class="btn btn-success" id="btnExport" disabled>下载标注结果</button>
+    <button class="btn btn-ghost-danger" id="btnClear">清空数据</button>
+  </div>
+  <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
+</header>
+<div class="stats">
+  <div class="stat">玩法总数 <b id="statTotal">0</b></div>
+  <div class="stat">已完整标注 <b id="statDone">0</b></div>
+  <div class="stat">字段填写 <b id="statFields">0/0</b></div>
+  <div class="progress-wrap">
+    <div class="progress-label"><span>整体进度</span><span id="progressPct">0%</span></div>
+    <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+  </div>
+</div>
+<main>
+  <aside>
+    <div class="aside-head"><input class="search" id="search" placeholder="搜索玩法名 / modid ..."></div>
+    <div id="playlist"><div class="empty-hint">尚未导入玩法列表<br>点击右上角「上传玩法列表」开始标注</div></div>
+  </aside>
+  <section><div class="form-container" id="formContainer">
+    <div class="drop-zone" id="dropZone">拖拽玩法列表文件到此处，或点击选择<br><small>支持 .xlsx / .xls / .csv，需包含「modid」与「玩法名」两列</small></div>
+  </div></section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const FIELDS = [
+  { key:'玩法品类', type:'single', remark:'单选，沿用现有对外标签', options:['射击','休闲','竞速','角色扮演','冒险闯关'] },
+  { key:'玩法切片性质', type:'single', remark:'单选', options:['和平主模式切片','非和平主模式切片'] },
+  { key:'玩法细分赛道', type:'single_free', remark:'单选；可补充自定义赛道', options:['吃丹like','传奇like','MMORPG','闯关冒险'] },
+  { key:'题材', type:'multi', remark:'多选，最多 2 个，按主次排序', options:['修仙玄幻','神话','西方奇幻','抽象热梗','现代军事','末日僵尸','校园都市','运动健身','萌宠动物','科幻','恐怖灵异','无明确题材'] },
+  { key:'美术风格', type:'single', remark:'单选', options:['和平写实','卡通 Q 版','方块像素','二次元','国风','暗黑'] },
+  { key:'玩家视角', type:'single', remark:'单选；只有在玩法内需要频繁切换多种视角时，才选“混合切换”', options:['TPP','FPP','2.5D 俯视','横版','混合切换'] },
+  { key:'核心爽点', type:'multi', remark:'多选，最多 2 个，按主次排序', options:['数值膨胀','割草碾压','收集养成','掠夺博弈','闯关挑战','构筑策略','竞技对抗','社交整活','恐怖刺激','休闲解压'] },
+  { key:'核心循环', type:'single', remark:'单选；混合玩法选玩家主要时间投入的那个循环', options:['模拟器养成','RPG养成','经营养成','关卡推进','局内构筑','对局竞技'] },
+  { key:'操作类型', type:'multi', remark:'多选，最多 2 个；射击、技能、近战等战斗相关操作统一放在“战斗方式”里', options:['挂机放置','点击交互','跑图收集','平台跳跃','建造摆放','躲藏搜寻','驾驶载具','纯战斗为主'] },
+  { key:'战斗方式', type:'single', remark:'单选', options:['无战斗','自动战斗','技能战斗','近战冷兵器','枪械射击','载具战斗'] },
+  { key:'对抗关系', type:'single', remark:'单选', options:['纯 PVE','PVE 为主带弱 PVP','对称 PVP','非对称 PVP','无对抗'] },
+  { key:'组队方式', type:'single', remark:'单选', options:['仅单人','单人组队皆可','需组队'] },
+  { key:'局外成长', type:'single', remark:'单选', options:[
+    {label:'无成长',desc:'每局重置，或只保留外观、解锁类内容，不影响实力'},
+    {label:'轻度',desc:'有少量数值成长，体验和胜负以策略、操作为主'},
+    {label:'中度',desc:'数值成长和策略、操作并重，成长有明显影响但不决定胜负'},
+    {label:'重度',desc:'数值成长是核心，体验和实力基本只取决于成长程度'}] },
+  { key:'成长节奏', type:'single', remark:'仅在局外成长为中度或重度时填写', options:['爆炸膨胀','阶段跃迁','稳步积累'] },
+  { key:'付费深度', type:'single', remark:'单选；按玩法内影响最大的付费点判断', options:[
+    {label:'无付费',desc:'玩法内没有付费点'},
+    {label:'轻度',desc:'付费不影响实力，以外观或少量便利为主'},
+    {label:'中度',desc:'付费能获得明显的加速或优势，但不付费也能靠时间追上'},
+    {label:'重度',desc:'付费决定实力上限或推进速度，不付费的体验明显受限或卡关'}] },
+  { key:'外部参考', type:'text', remark:'多填，填具体产品名或玩法名，用、分隔' },
+  { key:'内部竞品', type:'text', remark:'多填，填具体工坊玩法名，用、分隔' },
+  { key:'特色内容', type:'text', remark:'自由文本；无法被以上维度覆盖的玩法特色或卖点' }
+];
+const normOptions = f => f.options.map(o => typeof o === 'string' ? {label:o,desc:''} : o);
+const fieldByKey = Object.fromEntries(FIELDS.map(f => [f.key, f]));
+
+let playlist = [];
+let annotations = {};
+let currentModid = null;
+const STORAGE_KEY = 'gameplay_annotation_v1';
+const $ = s => document.querySelector(s);
+function escapeHtml(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(msg, type){ const t=$('#toast'); t.textContent=msg; t.className='toast show '+(type||''); clearTimeout(t._timer); t._timer=setTimeout(()=>t.className='toast',2600); }
+function emptyValue(){ const o={}; FIELDS.forEach(f=>o[f.key]=''); return o; }
+function isFilled(v){ return Array.isArray(v) ? v.length>0 : (v!=null && String(v).trim()!==''); }
+function fieldValue(k){ return (annotations[currentModid] && annotations[currentModid][k]) || ''; }
+function countFilled(modid){ const a=annotations[modid]; if(!a) return 0; return FIELDS.filter(f=>isFilled(a[f.key])).length; }
+function saveState(){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({playlist,annotations})); }catch(e){} }
+function loadState(){ try{ const s=JSON.parse(localStorage.getItem(STORAGE_KEY)); if(s&&Array.isArray(s.playlist)){ playlist=s.playlist; annotations=s.annotations||{}; return true; } }catch(e){} return false; }
+function renderList(){
+  const q = $('#search').value.trim().toLowerCase();
+  const box = $('#playlist');
+  if(!playlist.length){ box.innerHTML='<div class="empty-hint">尚未导入玩法列表<br>点击右上角「上传玩法列表」开始标注</div>'; return; }
+  const filtered = playlist.filter(p => !q || p.name.toLowerCase().includes(q) || p.modid.includes(q));
+  if(!filtered.length){ box.innerHTML='<div class="empty-hint">无匹配结果</div>'; return; }
+  box.innerHTML='';
+  filtered.forEach(p => {
+    const realIdx = playlist.findIndex(x=>x.modid===p.modid)+1;
+    const filled = countFilled(p.modid);
+    const cls = filled===FIELDS.length?'full':(filled>0?'partial':'empty');
+    const el = document.createElement('div');
+    el.className = 'play-item'+(p.modid===currentModid?' active':'');
+    el.innerHTML = `<div class="idx">${realIdx}</div><div class="info"><div class="name">${escapeHtml(p.name)||'(未命名)'}</div><div class="modid">${escapeHtml(p.modid)}</div></div><div class="done-badge ${cls}" title="已填写 ${filled}/${FIELDS.length} 字段"></div>`;
+    el.onclick = ()=>{ currentModid=p.modid; renderList(); renderForm(); };
+    box.appendChild(el);
+  });
+}
+
+function renderForm(){
+  const c = $('#formContainer');
+  if(!playlist.length){
+    c.innerHTML = `<div class="drop-zone" id="dropZone">拖拽玩法列表文件到此处，或点击选择<br><small>支持 .xlsx / .xls / .csv，需包含「modid」与「玩法名」两列</small></div>`;
+    bindDropZone(); return;
+  }
+  const p = playlist.find(x=>x.modid===currentModid) || playlist[0];
+  currentModid = p.modid;
+  const idx = playlist.findIndex(x=>x.modid===p.modid);
+  if(!annotations[p.modid]) annotations[p.modid] = emptyValue();
+
+  let html = `<div class="form-head"><div><div class="f-name">${escapeHtml(p.name)||'(未命名)'}</div><div class="f-modid">modid：${escapeHtml(p.modid)}</div></div><div class="nav-btns"><button class="nav-btn" id="navPrev" ${idx===0?'disabled':''}>← 上一个</button><button class="nav-btn" id="navNext" ${idx>=playlist.length-1?'disabled':''}>下一个 →</button></div></div>`;
+
+  FIELDS.forEach(f => {
+    const val = annotations[p.modid][f.key];
+    html += `<div class="field" data-key="${f.key}">`;
+    html += `<div class="field-head"><div><span class="field-title">${escapeHtml(f.key)}</span>${f.remark?`<div class="field-remark">${escapeHtml(f.remark)}</div>`:''}</div><span class="tag ${f.type==='multi'?'multi':(f.type==='text'?'text':'single')}">${f.type==='multi'?'多选·最多2个':(f.type==='text'?'文本':'单选')}</span></div>`;
+    if(f.type==='text'){
+      const isLong = f.key==='特色内容';
+      html += isLong ? `<textarea class="text-input" rows="3" data-field="${f.key}" placeholder="请输入，多填用、分隔">${escapeHtml(val)}</textarea>` : `<input class="text-input" data-field="${f.key}" placeholder="请输入，多填用、分隔" value="${escapeHtml(val)}">`;
+    } else {
+      const opts = normOptions(f);
+      html += `<div class="chips">`;
+      opts.forEach(o => {
+        let selected=false, order=0;
+        if(f.type==='multi'){ const arr=Array.isArray(val)?val:[]; const pos=arr.indexOf(o.label); selected=pos>=0; order=pos+1; }
+        else { selected = (val===o.label); }
+        html += `<button class="chip ${selected?'selected'+(f.type==='multi'?' multi':''):''}" data-opt="${escapeHtml(o.label)}" title="${escapeHtml(o.desc||o.label)}">${f.type==='multi'&&order?`<span class="order">${order}</span>`:''}${escapeHtml(o.label)}</button>`;
+      });
+      html += `</div>`;
+      if(f.type==='single_free'){
+        const customVal = (val && !opts.some(o=>o.label===val)) ? val : '';
+        html += `<div class="free-row"><input class="text-input" data-custom="${f.key}" placeholder="自定义补充（可留空）" value="${escapeHtml(customVal)}"></div>`;
+      }
+      if(f.key==='成长节奏'){
+        const grow = annotations[p.modid]['局外成长'];
+        const needHint = (grow==='无成长'||grow==='轻度');
+        html += `<div class="hint-inline ${needHint?'':'hidden'}">⚠ 当前「局外成长」为“${escapeHtml(grow)}”，按规则此字段建议留空（仅在“中度/重度”时填写）</div>`;
+      }
+    }
+    html += `</div>`;
+  });
+  c.innerHTML = html;
+
+  const np = $('#navPrev'); if(np) np.onclick = ()=>{ currentModid=playlist[idx-1].modid; renderList(); renderForm(); };
+  const nn = $('#navNext'); if(nn) nn.onclick = ()=>{ currentModid=playlist[idx+1].modid; renderList(); renderForm(); };
+
+  c.querySelectorAll('.chip').forEach(chip => {
+    chip.onclick = () => {
+      const field = chip.closest('.field').dataset.key;
+      const f = fieldByKey[field];
+      const label = chip.dataset.opt;
+      const cur = annotations[currentModid][field];
+      if(f.type==='multi'){
+        let arr = Array.isArray(cur)?cur.slice():[];
+        const pos = arr.indexOf(label);
+        if(pos>=0){ arr.splice(pos,1); }
+        else { if(arr.length>=2){ toast('该字段最多选择 2 个，按主次排序','error'); return; } arr.push(label); }
+        annotations[currentModid][field] = arr;
+      } else {
+        annotations[currentModid][field] = (cur===label) ? '' : label;
+      }
+      saveState(); renderForm(); renderList(); updateStats();
+    };
+  });
+  c.querySelectorAll('[data-custom]').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const field = inp.dataset.custom;
+      const v = inp.value.trim();
+      if(v){ annotations[currentModid][field]=v; toast('已记录自定义值：'+v,'success'); }
+      else if(!normOptions(fieldByKey[field]).some(o=>o.label===annotations[currentModid][field])){ annotations[currentModid][field]=''; }
+      saveState(); renderForm(); updateStats();
+    });
+  });
+  c.querySelectorAll('[data-field]').forEach(inp => {
+    inp.addEventListener('input', ()=>{ annotations[currentModid][inp.dataset.field]=inp.value; });
+    inp.addEventListener('change', ()=>{ saveState(); renderList(); updateStats(); });
+  });
+}
+
+function updateStats(){
+  $('#statTotal').textContent = playlist.length;
+  $('#statDone').textContent = playlist.filter(p=>countFilled(p.modid)===FIELDS.length).length;
+  let filled=0; playlist.forEach(p=>filled+=countFilled(p.modid));
+  const total = playlist.length*FIELDS.length;
+  $('#statFields').textContent = `${filled}/${total}`;
+  const pct = total?Math.round(filled/total*100):0;
+  $('#progressPct').textContent = pct+'%';
+  $('#progressFill').style.width = pct+'%';
+  $('#btnExport').disabled = playlist.length===0;
+}
+
+function parseFile(buf, filename){
+  const wb = XLSX.read(buf, {type:'array'});
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(sheet, {header:1, raw:false, defval:''});
+  if(!rows.length){ toast('文件为空','error'); return; }
+  const header = rows[0].map(h=>String(h).trim());
+  let modidCol=-1, nameCol=-1;
+  header.forEach((h,i)=>{
+    const l=h.toLowerCase();
+    if(modidCol<0 && (l==='modid'||l==='mod_id'||l==='mod id'||(l.includes('mod')&&l.includes('id'))||l==='id')) modidCol=i;
+    if(nameCol<0 && (h==='玩法名'||h==='玩法名称'||h==='名称'||h==='玩法'||l==='name'||l==='title')) nameCol=i;
+  });
+  if(modidCol<0){ toast('未识别到「modid」列，请使用模板格式','error'); return; }
+  const list=[];
+  for(let r=1;r<rows.length;r++){
+    const modid=String(rows[r][modidCol]??'').trim();
+    const name=String(nameCol>=0?(rows[r][nameCol]??''):'').trim();
+    if(!modid) continue;
+    list.push({modid,name});
+  }
+  if(!list.length){ toast('未解析到有效玩法数据','error'); return; }
+  const seen=new Set(); const newList=[];
+  list.forEach(p=>{ if(!seen.has(p.modid)){ seen.add(p.modid); newList.push(p); } });
+  playlist=newList;
+  newList.forEach(p=>{ if(!annotations[p.modid]) annotations[p.modid]=emptyValue(); });
+  currentModid=playlist[0].modid;
+  saveState(); renderList(); renderForm(); updateStats();
+  toast(`已导入 ${playlist.length} 个玩法`,'success');
+}
+
+function bindDropZone(){
+  const dz=$('#dropZone'); if(!dz) return;
+  dz.onclick=()=>$('#fileInput').click();
+  dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag');};
+  dz.ondragleave=()=>dz.classList.remove('drag');
+  dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)readFile(f);};
+}
+
+function readFile(file){
+  const ext=file.name.split('.').pop().toLowerCase();
+  if(!['xlsx','xls','csv'].includes(ext)){ toast('仅支持 .xlsx / .xls / .csv 文件','error'); return; }
+  const reader=new FileReader();
+  reader.onload=e=>parseFile(e.target.result,file.name);
+  reader.readAsArrayBuffer(file);
+}
+
+function downloadTemplate(){
+  const aoa=[['modid','玩法名'],['1403666230170169088','黑盒鬼校']];
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols']=[{wch:22},{wch:18}];
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'玩法列表');
+  XLSX.writeFile(wb,'玩法列表模板.xlsx');
+}
+
+function exportResult(){
+  const header=['modid','玩法名'].concat(FIELDS.map(f=>f.key));
+  const rows=[header];
+  playlist.forEach(p=>{
+    const a=annotations[p.modid]||{};
+    const row=[p.modid,p.name];
+    FIELDS.forEach(f=>{ let v=a[f.key]; row.push(Array.isArray(v)?v.join('、'):(v||'')); });
+    rows.push(row);
+  });
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:22},{wch:16}].concat(FIELDS.map(f=>({wch:14})));
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'标注结果');
+  const ts=new Date().toISOString().slice(0,16).replace(/[-:T]/g,'');
+  XLSX.writeFile(wb,`玩法标注结果_${ts}.xlsx`);
+  toast('标注结果已导出','success');
+}
+
+/* 初始化 */
+$('#btnUpload').onclick=()=>$('#fileInput').click();
+$('#fileInput').onchange=e=>{ if(e.target.files[0]) readFile(e.target.files[0]); e.target.value=''; };
+$('#btnTemplate').onclick=downloadTemplate;
+$('#btnExport').onclick=exportResult;
+$('#btnClear').onclick=()=>{
+  if(!confirm('确定清空所有玩法与标注数据？此操作不可恢复。')) return;
+  playlist=[]; annotations={}; currentModid=null;
+  saveState(); renderList(); renderForm(); updateStats();
+  toast('数据已清空');
+};
+$('#search').addEventListener('input',renderList);
+if(loadState() && playlist.length){ currentModid=playlist[0].modid; renderList(); renderForm(); }
+else { renderList(); renderForm(); }
+updateStats();
+bindDropZone();
+</script>
+</body>
+</html>
