@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>工坊玩法细粒度标注工具</title>
-<script src="xlsx.full.min.js"></script>
 <style>
   :root{--primary:#4f46e5;--primary-hover:#4338ca;--primary-soft:#eef2ff;--bg:#f1f5f9;--card:#fff;--border:#e2e8f0;--text:#0f172a;--text-2:#64748b;--text-3:#94a3b8;--green:#10b981;--green-soft:#ecfdf5;--amber:#f59e0b;--red:#ef4444;--radius:12px;--shadow:0 1px 2px rgba(15,23,42,.06),0 1px 3px rgba(15,23,42,.1);--shadow-lg:0 10px 30px rgba(15,23,42,.12)}
   *{box-sizing:border-box;margin:0;padding:0}
@@ -21,7 +20,6 @@
   .nav-tab:hover{color:var(--text)}
   .nav-tab.active{background:#fff;color:var(--primary);box-shadow:var(--shadow)}
   .tab-count{background:var(--primary);color:#fff;border-radius:999px;font-size:11px;padding:0 6px;min-width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center}
-  .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 16px;border-radius:9px;font-size:13px;font-weight:600;border:1px solid var(--border);background:var(--card);color:var(--text);transition:all .15s}
   .btn:hover{border-color:#cbd5e1;background:#f8fafc}
   .btn:disabled{opacity:.45;cursor:not-allowed}
@@ -88,6 +86,16 @@
   .cell-progress .bar{width:70px;height:6px;background:#eef2f7;border-radius:999px;overflow:hidden}
   .cell-progress .bar i{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#4f46e5);border-radius:999px}
   .empty-hint{padding:30px 20px;text-align:center;color:var(--text-3);font-size:13px}
+  .pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--border)}
+  .pager.hidden{display:none}
+  .pager-info{font-size:12px;color:var(--text-2)}
+  .pager-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pager-size{padding:5px 8px;font-size:12px;border-radius:7px}
+  .pager-btn{min-width:30px;height:30px;padding:0 9px;border:1px solid var(--border);border-radius:7px;background:#fff;font-size:12px;font-weight:600;color:var(--text);transition:all .12s}
+  .pager-btn:hover:not(:disabled){border-color:#cbd5e1;background:#f8fafc}
+  .pager-btn:disabled{opacity:.45;cursor:not-allowed}
+  .pager-btn.active{background:var(--primary);border-color:var(--primary);color:#fff}
+  .pager-ellipsis{padding:0 2px;color:var(--text-3);font-size:12px}
 
   /* Annotate workspace */
   .annotate-layout{display:flex;height:100%}
@@ -234,7 +242,6 @@
     .annotate-layout section,.dim-section{height:auto}
     header{padding:12px 16px}
     .nav-tabs{margin-left:0;order:3;width:100%;overflow-x:auto}
-    .toolbar{margin-left:auto}
     .opt-row{flex-wrap:wrap}
     .opt-row .opt-label{flex:1 1 140px}
   }
@@ -251,11 +258,6 @@
     <button class="nav-tab" data-nav="annotate">标注工作台</button>
     <button class="nav-tab" data-nav="fields">维度管理</button>
   </nav>
-  <div class="toolbar">
-    <button class="btn btn-primary" id="btnUpload">上传玩法列表</button>
-    <button class="btn btn-success" id="btnExport">下载标注结果</button>
-  </div>
-  <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
 </header>
 <main id="app"></main>
 <div class="toast" id="toast"></div>
@@ -319,6 +321,8 @@ let currentModid = null;
 let currentView = 'home';
 let filters = { __q:'', __status:'' };
 let queueSearch = '';
+let homePage = 1;
+let pageSize = 10;
 let dimSelected = null;
 let dimDraft = null;
 
@@ -490,8 +494,6 @@ function updateTabs(){
       b.innerHTML = '标注工作台' + (n ? `<span class="tab-count">${n}</span>` : '');
     }
   });
-  const exp = $('#btnExport');
-  if(exp) exp.disabled = playlist.length === 0;
 }
 function navigate(view, opts){
   if(view === 'annotate'){
@@ -567,7 +569,6 @@ function renderHome(){
         <h2>玩法列表 <span class="muted" id="tableCount"></span></h2>
         <div class="progress-mini">整体进度 <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div> <span id="progressPct">0%</span></div>
         <div class="list-actions">
-          <button class="btn btn-mini" data-action="template">下载玩法列表模板</button>
           <button class="btn btn-mini" data-action="preset">载入预设玩法</button>
           <button class="btn btn-mini btn-ghost-danger" data-action="clear">清空数据</button>
         </div>
@@ -587,15 +588,16 @@ function renderHome(){
           <tbody id="homeTbody"></tbody>
         </table>
       </div>
+      <div class="pager hidden" id="homePager"></div>
     </div>
   </div>`;
 
   const searchEl = $('#homeSearch');
-  searchEl.addEventListener('input', e => { filters.__q = e.target.value; updateHomeResults(); });
+  searchEl.addEventListener('input', e => { filters.__q = e.target.value; homePage = 1; updateHomeResults(); });
   const statusEl = $('#statusFilter');
-  statusEl.addEventListener('change', e => { filters.__status = e.target.value; updateHomeResults(); });
+  statusEl.addEventListener('change', e => { filters.__status = e.target.value; homePage = 1; updateHomeResults(); });
   app.querySelectorAll('[data-filter]').forEach(el => {
-    const handler = () => { filters[el.dataset.filter] = el.value; updateHomeResults(); };
+    const handler = () => { filters[el.dataset.filter] = el.value; homePage = 1; updateHomeResults(); };
     el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', handler);
   });
   updateHomeResults();
@@ -655,17 +657,69 @@ function homeRowHtml(p, idx){
   </tr>`;
 }
 
+function pagerNumbers(current, total){
+  if(total <= 7){
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if(start > 2) pages.push('...');
+  for(let i = start; i <= end; i++) pages.push(i);
+  if(end < total - 1) pages.push('...');
+  pages.push(total);
+  return pages;
+}
+
+function renderHomePager(list){
+  const pager = $('#homePager');
+  if(!pager) return;
+  if(!list.length){
+    homePage = 1;
+    pager.innerHTML = '';
+    pager.classList.add('hidden');
+    return;
+  }
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  if(homePage > totalPages) homePage = totalPages;
+  if(homePage < 1) homePage = 1;
+  const start = (homePage - 1) * pageSize + 1;
+  const end = Math.min(list.length, homePage * pageSize);
+  const pageBtns = pagerNumbers(homePage, totalPages).map(p => {
+    if(p === '...') return '<span class="pager-ellipsis">…</span>';
+    return `<button class="pager-btn ${p === homePage ? 'active' : ''}" data-page="${p}" aria-current="${p === homePage ? 'page' : 'false'}">${p}</button>`;
+  }).join('');
+  pager.innerHTML = `
+    <div class="pager-info">显示第 ${start}–${end} 条，共 ${list.length} 条 · 第 ${homePage} / ${totalPages} 页</div>
+    <div class="pager-actions">
+      <select class="filter-select pager-size" id="pageSizeSel" aria-label="每页条数">
+        ${[10, 20, 50].map(n => `<option value="${n}" ${pageSize === n ? 'selected' : ''}>每页 ${n} 条</option>`).join('')}
+      </select>
+      <button class="pager-btn" data-page="${homePage - 1}" ${homePage <= 1 ? 'disabled' : ''}>上一页</button>
+      ${pageBtns}
+      <button class="pager-btn" data-page="${homePage + 1}" ${homePage >= totalPages ? 'disabled' : ''}>下一页</button>
+    </div>`;
+  pager.classList.remove('hidden');
+}
+
 function updateHomeResults(){
   const tbody = $('#homeTbody');
   if(!tbody) return;
   const list = getFilteredPlaylist();
   if(!playlist.length){
-    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-hint">尚未导入玩法列表，点击右上角「上传玩法列表」导入，或点击「载入预设玩法」</div></td></tr>';
+    homePage = 1;
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-hint">暂无玩法数据，点击「载入预设玩法」载入预设列表</div></td></tr>';
   } else if(!list.length){
+    homePage = 1;
     tbody.innerHTML = '<tr><td colspan="8"><div class="empty-hint">没有符合筛选条件的玩法</div></td></tr>';
   } else {
-    tbody.innerHTML = list.map((p, i) => homeRowHtml(p, i)).join('');
+    const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+    if(homePage > totalPages) homePage = totalPages;
+    if(homePage < 1) homePage = 1;
+    const offset = (homePage - 1) * pageSize;
+    tbody.innerHTML = list.slice(offset, offset + pageSize).map((p, i) => homeRowHtml(p, offset + i)).join('');
   }
+  renderHomePager(list);
   const countEl = $('#tableCount');
   if(countEl) countEl.textContent = playlist.length ? `共 ${list.length} / ${playlist.length} 条` : '';
   updateHomeStats();
@@ -759,7 +813,6 @@ function renderAnnotate(){
       <div class="empty-icon">◎</div>
       <h2>暂无待标注玩法</h2>
       <p>请先在玩法列表中点击「发起标注」，将玩法加入待标注队列后再进行标注。</p>
-      <button class="btn btn-primary" data-action="go-home">前往玩法列表</button>
     </div>`;
     return;
   }
@@ -1150,7 +1203,7 @@ function renderDimEditor(){
 
   let optionsHtml = '';
   if(isRef){
-    optionsHtml = `<div class="editor-block"><div class="muted">该类型无需维护取值：标注时从当前玩法列表中搜索玩法名或 modid 选择，展示与导出均显示玩法名。</div></div>`;
+    optionsHtml = `<div class="editor-block"><div class="muted">该类型无需维护取值：标注时从当前玩法列表中搜索玩法名或 modid 选择，标注与展示均显示玩法名。</div></div>`;
   } else if(!noOptions){
     const rows = dimDraft.options.map((o, i) => `<div class="opt-row">
       <span class="opt-order">${i + 1}</span>
@@ -1213,7 +1266,7 @@ function renderDimEditor(){
     ${optionsHtml}
     <div class="dim-editor-foot">
       <button class="btn btn-primary" data-action="dim-save">保存维度</button>
-      <span class="muted">保存后将同步更新玩法筛选、标注表单与导出字段</span>
+      <span class="muted">保存后将同步更新玩法筛选与标注表单字段</span>
     </div>
   </div>`;
 
@@ -1338,80 +1391,9 @@ function restoreDims(){
   toast('已恢复默认维度', 'success');
 }
 
-/* ============ 导入 / 导出 ============ */
-function parseFile(buf, filename){
-  const wb = XLSX.read(buf, { type:'array' });
-  const sheet = wb.Sheets[wb.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(sheet, { header:1, raw:false, defval:'' });
-  if(!rows.length){ toast('文件为空', 'error'); return; }
-  const header = rows[0].map(h => String(h).trim());
-  let modidCol = -1, nameCol = -1;
-  header.forEach((h, i) => {
-    const l = h.toLowerCase();
-    if(modidCol < 0 && (l === 'modid' || l === 'mod_id' || l === 'mod id' || (l.includes('mod') && l.includes('id')) || l === 'id')) modidCol = i;
-    if(nameCol < 0 && (h === '玩法名' || h === '玩法名称' || h === '名称' || h === '玩法' || l === 'name' || l === 'title')) nameCol = i;
-  });
-  if(modidCol < 0){ toast('未识别到「modid」列，请使用模板格式', 'error'); return; }
-  const list = [];
-  for(let r = 1; r < rows.length; r++){
-    const modid = String(rows[r][modidCol] ?? '').trim();
-    const name = String(nameCol >= 0 ? (rows[r][nameCol] ?? '') : '').trim();
-    if(!modid) continue;
-    list.push({ modid, name });
-  }
-  if(!list.length){ toast('未解析到有效玩法数据', 'error'); return; }
-  const seen = new Set();
-  const newList = [];
-  list.forEach(p => { if(!seen.has(p.modid)){ seen.add(p.modid); newList.push(p); } });
-  playlist = newList;
-  pendingIds = [];
-  newList.forEach(p => { if(!annotations[p.modid]) annotations[p.modid] = emptyValue(); });
-  currentModid = playlist[0] ? playlist[0].modid : null;
-  saveState();
-  navigate('home');
-  toast(`已导入 ${playlist.length} 个玩法`, 'success');
-}
-
-function readFile(file){
-  const ext = file.name.split('.').pop().toLowerCase();
-  if(!['xlsx','xls','csv'].includes(ext)){ toast('仅支持 .xlsx / .xls / .csv 文件', 'error'); return; }
-  const reader = new FileReader();
-  reader.onload = e => parseFile(e.target.result, file.name);
-  reader.readAsArrayBuffer(file);
-}
-
-function downloadTemplate(){
-  const aoa = [['modid','玩法名'], ['1403666230170169088','黑盒鬼校']];
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [{ wch:22 }, { wch:18 }];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, '玩法列表');
-  XLSX.writeFile(wb, '玩法列表模板.xlsx');
-}
-
-function exportResult(){
-  if(!playlist.length){ toast('暂无数据可导出', 'error'); return; }
-  const header = ['modid','玩法名'].concat(dimensions.map(f => f.key));
-  const rows = [header];
-  playlist.forEach(p => {
-    const a = annotations[p.modid] || {};
-    const row = [p.modid, p.name];
-    dimensions.forEach(f => {
-      row.push(formatValue(f, a[f.key]));
-    });
-    rows.push(row);
-  });
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch:22 }, { wch:16 }].concat(dimensions.map(() => ({ wch:14 })));
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, '标注结果');
-  const ts = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-  XLSX.writeFile(wb, `玩法标注结果_${ts}.xlsx`);
-  toast('标注结果已导出', 'success');
-}
-
 /* ============ 预设与清空 ============ */
 function loadPresetData(keepAnnotations){
+  homePage = 1;
   const old = keepAnnotations ? annotations : {};
   playlist = PRESET_PLAYLIST.map(p => ({ modid:p.modid, name:p.name }));
   annotations = {};
@@ -1435,6 +1417,7 @@ function clearData(){
   annotations = {};
   pendingIds = [];
   currentModid = null;
+  homePage = 1;
   saveState();
   navigate('home');
   toast('数据已清空');
@@ -1442,6 +1425,7 @@ function clearData(){
 
 function resetFilters(){
   filters = { __q:'', __status:'' };
+  homePage = 1;
   renderHome();
 }
 
@@ -1454,7 +1438,6 @@ app.addEventListener('click', e => {
   if(act === 'toggle-pending'){ togglePending(btn.dataset.id); return; }
   if(act === 'go-home'){ navigate('home'); return; }
   if(act === 'reset-filters'){ resetFilters(); return; }
-  if(act === 'template'){ downloadTemplate(); return; }
   if(act === 'preset'){ loadPreset(); return; }
   if(act === 'clear'){ clearData(); return; }
   if(act === 'queue-select'){
@@ -1512,12 +1495,22 @@ app.addEventListener('click', e => {
 document.querySelectorAll('[data-nav]').forEach(btn => {
   btn.addEventListener('click', () => navigate(btn.dataset.nav));
 });
-$('#btnUpload').addEventListener('click', () => $('#fileInput').click());
-$('#fileInput').addEventListener('change', e => {
-  if(e.target.files[0]) readFile(e.target.files[0]);
-  e.target.value = '';
+app.addEventListener('click', e => {
+  const btn = e.target.closest('[data-page]');
+  if(!btn || btn.disabled) return;
+  const page = Number(btn.dataset.page);
+  if(!Number.isFinite(page) || page === homePage) return;
+  homePage = page;
+  updateHomeResults();
 });
-$('#btnExport').addEventListener('click', exportResult);
+app.addEventListener('change', e => {
+  if(e.target.id !== 'pageSizeSel') return;
+  const n = Number(e.target.value);
+  if(!Number.isFinite(n) || n <= 0) return;
+  pageSize = n;
+  homePage = 1;
+  updateHomeResults();
+});
 
 if(loadState()){
   pruneFilters();
