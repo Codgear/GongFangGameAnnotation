@@ -369,12 +369,14 @@ function countFilled(modid){
 }
 function isAnnotated(modid){ return countFilled(modid) > 0; }
 function playStatus(modid){
-  if(isAnnotated(modid)) return 'annotated';
-  if(pendingIds.includes(modid)) return 'pending';
-  return 'unannotated';
+  const annotated = isAnnotated(modid);
+  const queued = pendingIds.includes(modid);
+  if(annotated) return queued ? 'annotated-pending' : 'annotated';
+  return queued ? 'pending' : 'unannotated';
 }
 function statusBadgeHtml(modid){
   const s = playStatus(modid);
+  if(s === 'annotated-pending') return '<span class="badge annotated">已标注</span><span class="badge pending">待标注</span>';
   return s === 'annotated' ? '<span class="badge annotated">已标注</span>'
     : (s === 'pending' ? '<span class="badge pending">待标注</span>' : '<span class="badge empty">未标注</span>');
 }
@@ -385,16 +387,12 @@ function removePendingIfAnnotated(modid){
   pendingIds.splice(i, 1);
   return true;
 }
-function pruneAnnotatedPending(){
-  const before = pendingIds.length;
-  pendingIds = pendingIds.filter(id => !isAnnotated(id));
-  return pendingIds.length !== before;
-}
 function updateQueueCount(){
   const el = $('#queueCount');
   if(el) el.textContent = '待标注 ' + playlist.filter(p => pendingIds.includes(p.modid)).length;
 }
-function syncPendingAfterEdit(modid){
+function syncPendingAfterEdit(modid, wasAnnotated){
+  if(wasAnnotated) return false;
   if(!removePendingIfAnnotated(modid)) return false;
   saveState();
   updateQueueCount();
@@ -476,7 +474,6 @@ function loadState(){
         }
         playlist.forEach(p => { if(!annotations[p.modid]) annotations[p.modid] = emptyValue(); });
         migrateRefValues();
-        pruneAnnotatedPending();
         return true;
       }
     }catch(e){}
@@ -609,7 +606,9 @@ function getFilteredPlaylist(){
   return playlist.filter(p => {
     if(q && !p.name.toLowerCase().includes(q) && !p.modid.includes(q)) return false;
     const st = playStatus(p.modid);
-    if(status && st !== status) return false;
+    if(status === 'annotated' && st !== 'annotated' && st !== 'annotated-pending') return false;
+    if(status === 'pending' && st !== 'pending' && st !== 'annotated-pending') return false;
+    if(status === 'unannotated' && st !== 'unannotated') return false;
     const a = annotations[p.modid] || {};
     for(const dim of dimensions){
       const fv = filters[dim.key];
@@ -638,11 +637,10 @@ function homeRowHtml(p, idx){
   const filled = countFilled(p.modid);
   const total = dimensions.length;
   const pct = total ? Math.round(filled / total * 100) : 0;
-  const st = playStatus(p.modid);
-  const pending = st === 'pending';
+  const inQueue = pendingIds.includes(p.modid);
   const badgeHtml = statusBadgeHtml(p.modid);
   const dimCell = text => text ? `<div class="t-dim">${esc(text)}</div>` : '<span class="muted">—</span>';
-  return `<tr class="${pending ? 'row-pending' : ''}">
+  return `<tr class="${inQueue ? 'row-pending' : ''}">
     <td>${idx + 1}</td>
     <td><div class="t-name">${esc(p.name) || '(未命名)'}</div><div class="t-modid">${esc(p.modid)}</div></td>
     <td>${dimCell(homeDimText(p.modid, ['玩法品类', '品类']))}</td>
@@ -652,7 +650,7 @@ function homeRowHtml(p, idx){
     <td><div class="cell-progress"><div class="bar"><i style="width:${pct}%"></i></div><span>${filled}/${total}</span></div></td>
     <td><div class="ops">
       <button class="op-btn" data-action="detail" data-id="${esc(p.modid)}">查看详情</button>
-      ${st === 'annotated' ? '' : `<button class="op-btn ${pending ? 'op-amber' : ''}" data-action="toggle-pending" data-id="${esc(p.modid)}">${pending ? '取消待标注' : '发起标注'}</button>`}
+      <button class="op-btn ${inQueue ? 'op-amber' : ''}" data-action="toggle-pending" data-id="${esc(p.modid)}">${inQueue ? '取消待标注' : '发起标注'}</button>
     </div></td>
   </tr>`;
 }
@@ -728,13 +726,13 @@ function updateHomeResults(){
 function updateHomeStats(){
   if(currentView !== 'home') return;
   const total = playlist.length;
-  let pending = 0, annotated = 0;
+  let pending = 0, annotated = 0, unannotated = 0;
   playlist.forEach(p => {
     const st = playStatus(p.modid);
-    if(st === 'annotated') annotated++;
-    else if(st === 'pending') pending++;
+    if(st === 'annotated' || st === 'annotated-pending') annotated++;
+    if(st === 'pending' || st === 'annotated-pending') pending++;
+    if(st === 'unannotated') unannotated++;
   });
-  const unannotated = total - annotated - pending;
   const set = (id, v) => { const el = $('#' + id); if(el) el.textContent = v; };
   set('statTotal', total);
   set('statPending', pending);
@@ -756,7 +754,6 @@ function togglePending(modid){
     pendingIds.splice(i, 1);
     toast('已取消待标注');
   } else {
-    if(isAnnotated(modid)){ toast('该玩法已标注，无需加入待标注'); return; }
     pendingIds.push(modid);
     toast('已加入待标注队列', 'success');
   }
@@ -998,6 +995,7 @@ function renderAnnotateForm(){
       if(!f) return;
       const label = chip.dataset.opt;
       const cur = a[field];
+      const wasAnnotated = isAnnotated(currentModid);
       if(f.type === 'multi'){
         const max = Number(f.max) || 2;
         let arr = Array.isArray(cur) ? cur.slice() : [];
@@ -1011,7 +1009,7 @@ function renderAnnotateForm(){
       } else {
         a[field] = (cur === label) ? '' : label;
       }
-      syncPendingAfterEdit(currentModid);
+      syncPendingAfterEdit(currentModid, wasAnnotated);
       saveState();
       renderAnnotateForm();
       renderAnnotateList();
@@ -1024,13 +1022,14 @@ function renderAnnotateForm(){
       const field = inp.dataset.custom;
       const v = inp.value.trim();
       const f = dimensions.find(d => d.key === field);
+      const wasAnnotated = isAnnotated(currentModid);
       if(v){
         a[field] = v;
         toast('已记录自定义值：' + v, 'success');
       } else if(f && !(f.options || []).some(o => o.label === a[field])){
         a[field] = '';
       }
-      syncPendingAfterEdit(currentModid);
+      syncPendingAfterEdit(currentModid, wasAnnotated);
       saveState();
       renderAnnotateForm();
       renderAnnotateList();
@@ -1039,8 +1038,9 @@ function renderAnnotateForm(){
 
   c.querySelectorAll('[data-field]').forEach(inp => {
     inp.addEventListener('input', () => {
+      const wasAnnotated = isAnnotated(currentModid);
       a[inp.dataset.field] = inp.value;
-      syncPendingAfterEdit(currentModid);
+      syncPendingAfterEdit(currentModid, wasAnnotated);
       updateReqState();
     });
     inp.addEventListener('change', () => { saveState(); renderAnnotateList(); updateReqState(); });
@@ -1051,8 +1051,9 @@ function renderAnnotateForm(){
       const field = el.closest('.field').dataset.key;
       const id = el.dataset.refRemove;
       const cur = Array.isArray(a[field]) ? a[field] : [];
+      const wasAnnotated = isAnnotated(currentModid);
       a[field] = cur.filter(x => x !== id);
-      syncPendingAfterEdit(currentModid);
+      syncPendingAfterEdit(currentModid, wasAnnotated);
       saveState();
       renderAnnotateForm();
       renderAnnotateList();
@@ -1090,8 +1091,9 @@ function renderAnnotateForm(){
         if(list.length){
           const cur = selected().slice();
           if(!cur.includes(list[0].modid)) cur.push(list[0].modid);
+          const wasAnnotated = isAnnotated(currentModid);
           a[fieldKey] = cur;
-          syncPendingAfterEdit(currentModid);
+          syncPendingAfterEdit(currentModid, wasAnnotated);
           saveState();
           renderAnnotateForm();
           renderAnnotateList();
@@ -1107,8 +1109,9 @@ function renderAnnotateForm(){
       const id = opt.dataset.refPick;
       const cur = selected().slice();
       if(!cur.includes(id)) cur.push(id);
+      const wasAnnotated = isAnnotated(currentModid);
       a[fieldKey] = cur;
-      syncPendingAfterEdit(currentModid);
+      syncPendingAfterEdit(currentModid, wasAnnotated);
       saveState();
       renderAnnotateForm();
       renderAnnotateList();
