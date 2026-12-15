@@ -263,7 +263,7 @@
 /* ============ 默认标注维度（来自标注体系） ============ */
 const DEFAULT_DIMENSIONS = [
   { key:'玩法品类', type:'single', remark:'单选，沿用现有对外标签', options:['射击','休闲','竞速','角色扮演','冒险闯关'] },
-  { key:'玩法切片性质', type:'single', remark:'单选', options:['和平主模式切片','非和平主模式切片'] },
+  { key:'赛道', type:'single', remark:'单选', options:['和平主模式切片','非和平主模式切片'] },
   { key:'玩法细分赛道', type:'single_free', remark:'单选；可补充自定义赛道', options:['吃丹like','传奇like','MMORPG','闯关冒险'] },
   { key:'题材', type:'multi', max:2, remark:'多选，最多 2 个，按主次排序', options:['修仙玄幻','神话','西方奇幻','抽象热梗','现代军事','末日僵尸','校园都市','运动健身','萌宠动物','科幻','恐怖灵异','无明确题材'] },
   { key:'美术风格', type:'single', remark:'单选', options:['和平写实','卡通 Q 版','方块像素','二次元','国风','暗黑'] },
@@ -414,6 +414,17 @@ function loadState(){
         annotations = s.annotations || {};
         pendingIds = Array.isArray(s.pendingIds) ? s.pendingIds.map(String).filter(id => playlist.some(p => p.modid === id)) : [];
         dimensions = Array.isArray(s.dimensions) ? normalizeDims(s.dimensions) : normalizeDims(DEFAULT_DIMENSIONS);
+        // 旧版默认维度「玩法切片性质」更名为「赛道」，同步迁移已有标注
+        const oldSliceDim = dimensions.find(d => d.key === '玩法切片性质');
+        if(oldSliceDim && !dimensions.some(d => d.key === '赛道')){
+          oldSliceDim.key = '赛道';
+          Object.values(annotations).forEach(a => {
+            if(a && Object.prototype.hasOwnProperty.call(a, '玩法切片性质')){
+              a['赛道'] = a['玩法切片性质'];
+              delete a['玩法切片性质'];
+            }
+          });
+        }
         if((Number(s.version) || 1) < 3){
           const refDim = dimensions.find(d => d.key === '内部竞品');
           if(refDim && refDim.type === 'text'){
