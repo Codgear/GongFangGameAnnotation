@@ -31,6 +31,7 @@
 ```
 annotation-tool.html    # 标注工具主页面（单文件，含全部样式与逻辑）
 xlsx.full.min.js        # SheetJS 0.18.5（本地库，用于 Excel 读写）
+需求文档.md             # 产品需求文档（基于当前页面功能整理）
 ```
 
 ## 使用方式
