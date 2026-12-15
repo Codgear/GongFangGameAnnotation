@@ -64,13 +64,14 @@
   .progress-mini .progress-bar{width:120px}
   .progress-fill{height:100%;background:linear-gradient(90deg,#6366f1,#4f46e5);border-radius:999px;transition:width .3s}
   .table-wrap{overflow-x:auto}
-  table{width:100%;border-collapse:collapse;min-width:860px}
+  table{width:100%;border-collapse:collapse;min-width:1020px}
   th{text-align:left;font-size:12px;color:var(--text-2);font-weight:600;padding:10px 14px;background:#f8fafc;border-bottom:1px solid var(--border);white-space:nowrap}
   td{padding:12px 14px;border-bottom:1px solid #f1f5f9;vertical-align:middle;font-size:13px}
   tbody tr:hover{background:#fafbff}
   tr.row-pending{background:#fffdf5}
   tr.row-pending:hover{background:#fffbeb}
   .t-name{font-weight:600;font-size:14px}
+  .t-dim{font-size:12px;color:var(--text);word-break:break-word}
   .t-modid{font-size:11.5px;color:var(--text-3);font-family:ui-monospace,Menlo,Consolas,monospace}
   .badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;margin-right:4px;margin-bottom:2px}
   .badge.pending{background:#fffbeb;color:#b45309;border:1px solid #fde68a}
@@ -576,9 +577,12 @@ function renderHome(){
           <thead><tr>
             <th style="width:46px">#</th>
             <th>玩法</th>
-            <th style="width:150px">状态</th>
+            <th style="width:110px">品类</th>
+            <th style="width:110px">赛道</th>
+            <th style="width:120px">细分赛道</th>
+            <th style="width:130px">状态</th>
             <th style="width:150px">标注进度</th>
-            <th style="width:280px">操作</th>
+            <th style="width:180px">操作</th>
           </tr></thead>
           <tbody id="homeTbody"></tbody>
         </table>
@@ -621,6 +625,13 @@ function getFilteredPlaylist(){
   });
 }
 
+function homeDimText(modid, keys){
+  const dim = dimensions.find(d => keys.includes(d.key));
+  if(!dim) return '';
+  const v = (annotations[modid] || {})[dim.key];
+  return isFilled(v) ? formatValue(dim, v) : '';
+}
+
 function homeRowHtml(p, idx){
   const filled = countFilled(p.modid);
   const total = dimensions.length;
@@ -628,15 +639,18 @@ function homeRowHtml(p, idx){
   const st = playStatus(p.modid);
   const pending = st === 'pending';
   const badgeHtml = statusBadgeHtml(p.modid);
+  const dimCell = text => text ? `<div class="t-dim">${esc(text)}</div>` : '<span class="muted">—</span>';
   return `<tr class="${pending ? 'row-pending' : ''}">
     <td>${idx + 1}</td>
     <td><div class="t-name">${esc(p.name) || '(未命名)'}</div><div class="t-modid">${esc(p.modid)}</div></td>
+    <td>${dimCell(homeDimText(p.modid, ['玩法品类', '品类']))}</td>
+    <td>${dimCell(homeDimText(p.modid, ['赛道']))}</td>
+    <td>${dimCell(homeDimText(p.modid, ['玩法细分赛道', '细分赛道']))}</td>
     <td>${badgeHtml}</td>
     <td><div class="cell-progress"><div class="bar"><i style="width:${pct}%"></i></div><span>${filled}/${total}</span></div></td>
     <td><div class="ops">
       <button class="op-btn" data-action="detail" data-id="${esc(p.modid)}">查看详情</button>
       ${st === 'annotated' ? '' : `<button class="op-btn ${pending ? 'op-amber' : ''}" data-action="toggle-pending" data-id="${esc(p.modid)}">${pending ? '取消待标注' : '发起标注'}</button>`}
-      <button class="op-btn op-primary" data-action="annotate" data-id="${esc(p.modid)}">标注</button>
     </div></td>
   </tr>`;
 }
@@ -646,9 +660,9 @@ function updateHomeResults(){
   if(!tbody) return;
   const list = getFilteredPlaylist();
   if(!playlist.length){
-    tbody.innerHTML = '<tr><td colspan="5"><div class="empty-hint">尚未导入玩法列表，点击右上角「上传玩法列表」导入，或点击「载入预设玩法」</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-hint">尚未导入玩法列表，点击右上角「上传玩法列表」导入，或点击「载入预设玩法」</div></td></tr>';
   } else if(!list.length){
-    tbody.innerHTML = '<tr><td colspan="5"><div class="empty-hint">没有符合筛选条件的玩法</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-hint">没有符合筛选条件的玩法</div></td></tr>';
   } else {
     tbody.innerHTML = list.map((p, i) => homeRowHtml(p, i)).join('');
   }
@@ -695,13 +709,6 @@ function togglePending(modid){
   saveState();
   updateHomeResults();
   updateTabs();
-}
-
-function openAnnotate(modid){
-  if(!isAnnotated(modid) && !pendingIds.includes(modid)) pendingIds.push(modid);
-  currentModid = modid;
-  saveState();
-  navigate('annotate', { keepCurrent: true });
 }
 
 function openDetail(modid){
@@ -1445,7 +1452,6 @@ app.addEventListener('click', e => {
   const act = btn.dataset.action;
   if(act === 'detail'){ openDetail(btn.dataset.id); return; }
   if(act === 'toggle-pending'){ togglePending(btn.dataset.id); return; }
-  if(act === 'annotate'){ openAnnotate(btn.dataset.id); return; }
   if(act === 'go-home'){ navigate('home'); return; }
   if(act === 'reset-filters'){ resetFilters(); return; }
   if(act === 'template'){ downloadTemplate(); return; }
