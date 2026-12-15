@@ -128,7 +128,23 @@
   .tag.single{background:var(--primary-soft);color:var(--primary)}
   .tag.multi{background:var(--green-soft);color:#059669}
   .tag.text{background:#f1f5f9;color:var(--text-2)}
+  .tag.ref{background:#eef2ff;color:#4338ca}
   .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .ref-box{display:flex;flex-direction:column;gap:10px}
+  .ref-selected{display:flex;flex-wrap:wrap;gap:8px;min-height:30px;align-items:center}
+  .ref-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px 5px 12px;border-radius:999px;background:var(--primary-soft);border:1px solid #c7d2fe;color:#3730a3;font-size:13px;font-weight:600;cursor:pointer;transition:all .12s}
+  .ref-chip:hover{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+  .ref-x{font-size:11px;font-weight:700;opacity:.7}
+  .ref-search-wrap{position:relative}
+  .ref-search{max-width:380px}
+  .ref-dropdown{margin-top:6px;max-width:460px;border:1px solid var(--border);border-radius:10px;background:#fff;box-shadow:var(--shadow);overflow:hidden}
+  .ref-dropdown.hidden{display:none}
+  .ref-option{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;cursor:pointer;border-bottom:1px solid #f1f5f9}
+  .ref-option:last-child{border-bottom:none}
+  .ref-option:hover{background:var(--primary-soft)}
+  .ref-option .ro-name{font-size:13px;font-weight:600;color:var(--text)}
+  .ref-option .ro-id{font-size:11.5px;color:var(--text-3);font-family:ui-monospace,Menlo,Consolas,monospace}
+  .ref-empty{padding:10px 12px;font-size:12.5px;color:var(--text-2)}
   .chip{padding:7px 14px;border-radius:999px;border:1px solid var(--border);background:#fff;font-size:13px;color:var(--text);transition:all .12s}
   .chip:hover{border-color:var(--primary);color:var(--primary)}
   .chip.selected{background:var(--primary);border-color:var(--primary);color:#fff}
@@ -260,7 +276,7 @@ const DEFAULT_DIMENSIONS = [
     {label:'中度',desc:'付费能获得明显的加速或优势，但不付费也能靠时间追上'},
     {label:'重度',desc:'付费决定实力上限或推进速度，不付费的体验明显受限或卡关'}] },
   { key:'外部参考', type:'text', remark:'多填，填具体产品名或玩法名，用、分隔' },
-  { key:'内部竞品', type:'text', remark:'多填，填具体工坊玩法名，用、分隔' },
+  { key:'内部竞品', type:'playlist_ref', remark:'搜索并选择内部竞品玩法，支持玩法名或 modid 搜索，可多选' },
   { key:'特色内容', type:'text', remark:'自由文本；无法被以上维度覆盖的玩法特色或卖点' }
 ];
 
@@ -313,15 +329,23 @@ function toast(msg, type){
 function normalizeDims(raw){
   return (raw || []).map(d => ({
     key: String(d.key || d.name || '').trim(),
-    type: ['single','multi','single_free','text'].includes(d.type) ? d.type : 'single',
+    type: ['single','multi','single_free','text','playlist_ref'].includes(d.type) ? d.type : 'single',
     remark: d.remark || '',
     max: Number(d.max) || 2,
     options: (d.options || []).map(o => typeof o === 'string' ? {label:o, desc:''} : {label:String(o.label || o.name || ''), desc:o.desc || ''}).filter(o => o.label)
   })).filter(d => d.key);
 }
-function typeLabel(t){ return t === 'multi' ? '多选' : (t === 'text' ? '文本' : (t === 'single_free' ? '单选·可补充' : '单选')); }
-function emptyValue(){ const o = {}; dimensions.forEach(f => o[f.key] = ''); return o; }
+function typeLabel(t){ return t === 'multi' ? '多选' : (t === 'text' ? '文本' : (t === 'single_free' ? '单选·可补充' : (t === 'playlist_ref' ? '关联玩法' : '单选'))); }
+function emptyValue(){ const o = {}; dimensions.forEach(f => o[f.key] = (f.type === 'multi' || f.type === 'playlist_ref') ? [] : ''); return o; }
 function isFilled(v){ return Array.isArray(v) ? v.length > 0 : (v != null && String(v).trim() !== ''); }
+function refName(id){
+  const p = playlist.find(x => x.modid === String(id));
+  return p && p.name ? p.name : String(id);
+}
+function formatValue(f, v){
+  if(Array.isArray(v)) return f.type === 'playlist_ref' ? v.map(refName).join('、') : v.join('、');
+  return v == null ? '' : String(v);
+}
 function countFilled(modid){
   const a = annotations[modid];
   if(!a) return 0;
@@ -332,12 +356,42 @@ function pruneFilters(){
   Object.keys(filters).forEach(k => {
     if(k !== '__q' && k !== '__status' && !valid.has(k)) delete filters[k];
   });
+  dimensions.forEach(d => {
+    if(d.type === 'playlist_ref' && filters[d.key] && !playlist.some(p => p.modid === filters[d.key])){
+      delete filters[d.key];
+    }
+  });
+}
+
+function migrateRefValues(){
+  const refKeys = dimensions.filter(d => d.type === 'playlist_ref').map(d => d.key);
+  if(!refKeys.length) return;
+  Object.keys(annotations).forEach(id => {
+    const a = annotations[id];
+    if(!a) return;
+    refKeys.forEach(k => {
+      const v = a[k];
+      if(Array.isArray(v)){
+        a[k] = v.map(String).filter(Boolean);
+      } else if(typeof v === 'string' && v.trim()){
+        const ids = [];
+        v.split(/[、,，;；\n]+/).map(t => t.trim()).filter(Boolean).forEach(tok => {
+          const hit = playlist.find(p => p.modid === tok) || playlist.find(p => p.name === tok);
+          const val = hit ? hit.modid : tok;
+          if(!ids.includes(val)) ids.push(val);
+        });
+        a[k] = ids;
+      } else {
+        a[k] = [];
+      }
+    });
+  });
 }
 
 /* ============ 持久化 ============ */
 function saveState(){
   try{
-    localStorage.setItem(STORAGE_KEY_V2, JSON.stringify({ playlist, annotations, pendingIds, dimensions, version:2 }));
+    localStorage.setItem(STORAGE_KEY_V2, JSON.stringify({ playlist, annotations, pendingIds, dimensions, version:3 }));
   }catch(e){}
 }
 function loadState(){
@@ -349,7 +403,16 @@ function loadState(){
         annotations = s.annotations || {};
         pendingIds = Array.isArray(s.pendingIds) ? s.pendingIds.map(String).filter(id => playlist.some(p => p.modid === id)) : [];
         dimensions = Array.isArray(s.dimensions) ? normalizeDims(s.dimensions) : normalizeDims(DEFAULT_DIMENSIONS);
+        if((Number(s.version) || 1) < 3){
+          const refDim = dimensions.find(d => d.key === '内部竞品');
+          if(refDim && refDim.type === 'text'){
+            refDim.type = 'playlist_ref';
+            refDim.options = [];
+            refDim.remark = '搜索并选择内部竞品玩法，支持玩法名或 modid 搜索，可多选';
+          }
+        }
         playlist.forEach(p => { if(!annotations[p.modid]) annotations[p.modid] = emptyValue(); });
+        migrateRefValues();
         return true;
       }
     }catch(e){}
@@ -392,6 +455,9 @@ function filterControlHtml(dim){
   const val = filters[dim.key] || '';
   if(dim.type === 'text'){
     return `<label class="filter-item"><span>${esc(dim.key)}</span><input data-filter="${esc(dim.key)}" value="${esc(val)}" placeholder="包含关键词"></label>`;
+  }
+  if(dim.type === 'playlist_ref'){
+    return `<label class="filter-item"><span>${esc(dim.key)}</span><select data-filter="${esc(dim.key)}"><option value="">全部</option>${playlist.map(p => `<option value="${esc(p.modid)}" ${val === p.modid ? 'selected' : ''}>${esc(p.name || p.modid)}</option>`).join('')}</select></label>`;
   }
   let labels = dim.options.map(o => o.label);
   if(dim.type === 'single_free'){
@@ -478,7 +544,7 @@ function getFilteredPlaylist(){
       const fv = filters[dim.key];
       if(!fv) continue;
       const v = a[dim.key];
-      if(dim.type === 'multi'){
+      if(dim.type === 'multi' || dim.type === 'playlist_ref'){
         if(!Array.isArray(v) || !v.includes(fv)) return false;
       } else if(dim.type === 'text'){
         if(!String(v || '').toLowerCase().includes(String(fv).toLowerCase())) return false;
@@ -576,7 +642,7 @@ function openDetail(modid){
   if(filledDims.length){
     tagsHtml = filledDims.map(d => {
       const v = a[d.key];
-      const text = Array.isArray(v) ? v.join('、') : String(v);
+      const text = formatValue(d, v);
       return `<div class="detail-tag"><span class="dt-key">${esc(d.key)}</span><span class="dt-val">${esc(text)}</span></div>`;
     }).join('');
   } else {
@@ -697,8 +763,8 @@ function renderAnnotateForm(){
   dimensions.forEach(f => {
     const val = a[f.key];
     const max = Number(f.max) || 2;
-    const tagClass = f.type === 'multi' ? 'multi' : (f.type === 'text' ? 'text' : 'single');
-    const tagText = f.type === 'multi' ? `多选·最多${max}个` : (f.type === 'text' ? '文本' : (f.type === 'single_free' ? '单选·可补充' : '单选'));
+    const tagClass = f.type === 'multi' ? 'multi' : (f.type === 'text' ? 'text' : (f.type === 'playlist_ref' ? 'ref' : 'single'));
+    const tagText = f.type === 'multi' ? `多选·最多${max}个` : (f.type === 'text' ? '文本' : (f.type === 'playlist_ref' ? '搜索选择' : (f.type === 'single_free' ? '单选·可补充' : '单选')));
     html += `<div class="field" data-key="${esc(f.key)}">`;
     html += `<div class="field-head">
       <div>
@@ -713,6 +779,17 @@ function renderAnnotateForm(){
       html += isLong
         ? `<textarea class="text-input" rows="3" data-field="${esc(f.key)}" placeholder="请输入，多填用、分隔">${esc(val)}</textarea>`
         : `<input class="text-input" data-field="${esc(f.key)}" placeholder="请输入，多填用、分隔" value="${esc(val)}">`;
+    } else if(f.type === 'playlist_ref'){
+      const arr = Array.isArray(val) ? val : [];
+      html += `<div class="ref-box">
+        <div class="ref-selected">${arr.length
+          ? arr.map(id => `<span class="ref-chip" data-ref-remove="${esc(id)}" title="点击移除">${esc(refName(id))}<span class="ref-x">✕</span></span>`).join('')
+          : '<span class="muted">暂未选择</span>'}</div>
+        <div class="ref-search-wrap">
+          <input class="text-input ref-search" data-ref-search="${esc(f.key)}" placeholder="搜索玩法名或 modid" autocomplete="off">
+          <div class="ref-dropdown hidden"></div>
+        </div>
+      </div>`;
     } else {
       const opts = f.options || [];
       html += `<div class="chips">`;
@@ -802,6 +879,73 @@ function renderAnnotateForm(){
     inp.addEventListener('input', () => { a[inp.dataset.field] = inp.value; });
     inp.addEventListener('change', () => { saveState(); renderAnnotateList(); });
   });
+
+  c.querySelectorAll('[data-ref-remove]').forEach(el => {
+    el.addEventListener('click', () => {
+      const field = el.closest('.field').dataset.key;
+      const id = el.dataset.refRemove;
+      const cur = Array.isArray(a[field]) ? a[field] : [];
+      a[field] = cur.filter(x => x !== id);
+      saveState();
+      renderAnnotateForm();
+      renderAnnotateList();
+      updateTabs();
+    });
+  });
+
+  c.querySelectorAll('[data-ref-search]').forEach(inp => {
+    const fieldKey = inp.dataset.refSearch;
+    const wrap = inp.closest('.field');
+    const drop = wrap ? wrap.querySelector('.ref-dropdown') : null;
+    if(!drop) return;
+    const selected = () => Array.isArray(a[fieldKey]) ? a[fieldKey] : [];
+    const getMatches = q => {
+      const kw = q.trim().toLowerCase();
+      if(!kw) return [];
+      const chosen = selected();
+      return playlist.filter(p => p.modid !== currentModid && !chosen.includes(p.modid) && (p.name.toLowerCase().includes(kw) || p.modid.toLowerCase().includes(kw))).slice(0, 8);
+    };
+    const renderDrop = () => {
+      const q = inp.value;
+      const list = getMatches(q);
+      if(!q.trim()){ drop.classList.add('hidden'); drop.innerHTML = ''; return; }
+      drop.classList.remove('hidden');
+      drop.innerHTML = list.length
+        ? list.map(p => `<div class="ref-option" data-ref-pick="${esc(p.modid)}"><span class="ro-name">${esc(p.name) || '(未命名)'}</span><span class="ro-id">${esc(p.modid)}</span></div>`).join('')
+        : '<div class="ref-empty">未在玩法列表中找到匹配玩法</div>';
+    };
+    inp.addEventListener('input', renderDrop);
+    inp.addEventListener('focus', renderDrop);
+    inp.addEventListener('keydown', e => {
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        const list = getMatches(inp.value);
+        if(list.length){
+          const cur = selected().slice();
+          if(!cur.includes(list[0].modid)) cur.push(list[0].modid);
+          a[fieldKey] = cur;
+          saveState();
+          renderAnnotateForm();
+          renderAnnotateList();
+          updateTabs();
+        }
+      } else if(e.key === 'Escape'){
+        drop.classList.add('hidden');
+      }
+    });
+    drop.addEventListener('click', e => {
+      const opt = e.target.closest('[data-ref-pick]');
+      if(!opt) return;
+      const id = opt.dataset.refPick;
+      const cur = selected().slice();
+      if(!cur.includes(id)) cur.push(id);
+      a[fieldKey] = cur;
+      saveState();
+      renderAnnotateForm();
+      renderAnnotateList();
+      updateTabs();
+    });
+  });
 }
 
 /* ============ 维度管理 ============ */
@@ -865,7 +1009,7 @@ function renderDimList(){
     return;
   }
   list.innerHTML = dimensions.map((d, i) => {
-    const meta = d.type === 'text' ? '文本' : `${typeLabel(d.type)} · ${d.options.length} 个取值`;
+    const meta = d.type === 'text' ? '文本' : (d.type === 'playlist_ref' ? '关联玩法 · 搜索玩法ID/玩法名' : `${typeLabel(d.type)} · ${d.options.length} 个取值`);
     return `<div class="dim-item ${dimSelected === i ? 'active' : ''}" data-action="dim-select" data-index="${i}">
       <div class="dim-item-main">
         <div class="dim-item-name">${esc(d.key) || '(未命名)'}</div>
@@ -884,10 +1028,13 @@ function renderDimEditor(){
   if(!wrap) return;
   if(!dimDraft){ wrap.innerHTML = ''; return; }
   const isNew = dimSelected === -1;
-  const isText = dimDraft.type === 'text';
+  const isRef = dimDraft.type === 'playlist_ref';
+  const noOptions = dimDraft.type === 'text' || isRef;
 
   let optionsHtml = '';
-  if(!isText){
+  if(isRef){
+    optionsHtml = `<div class="editor-block"><div class="muted">该类型无需维护取值：标注时从当前玩法列表中搜索玩法名或 modid 选择，展示与导出均显示玩法名。</div></div>`;
+  } else if(!noOptions){
     const rows = dimDraft.options.map((o, i) => `<div class="opt-row">
       <span class="opt-order">${i + 1}</span>
       <input class="text-input opt-label" data-opt-field="label" data-opt-index="${i}" value="${esc(o.label)}" placeholder="取值名称">
@@ -928,6 +1075,7 @@ function renderDimEditor(){
         <option value="multi" ${dimDraft.type === 'multi' ? 'selected' : ''}>多选（按主次排序）</option>
         <option value="single_free" ${dimDraft.type === 'single_free' ? 'selected' : ''}>单选（可补充自定义）</option>
         <option value="text" ${dimDraft.type === 'text' ? 'selected' : ''}>文本（自由填写）</option>
+        <option value="playlist_ref" ${dimDraft.type === 'playlist_ref' ? 'selected' : ''}>关联玩法（搜索玩法ID / 玩法名）</option>
       </select>
     </div>
     <div class="editor-row">
@@ -967,7 +1115,7 @@ function saveDim(){
   const dup = dimensions.some((d, i) => d.key === key && i !== dimSelected);
   if(dup){ toast('维度名称已存在：' + key, 'error'); return; }
   let options = [];
-  if(dimDraft.type !== 'text'){
+  if(dimDraft.type !== 'text' && dimDraft.type !== 'playlist_ref'){
     const seen = new Set();
     for(const o of dimDraft.options){
       const label = (o.label || '').trim();
@@ -1119,8 +1267,7 @@ function exportResult(){
     const a = annotations[p.modid] || {};
     const row = [p.modid, p.name];
     dimensions.forEach(f => {
-      const v = a[f.key];
-      row.push(Array.isArray(v) ? v.join('、') : (v == null ? '' : String(v)));
+      row.push(formatValue(f, a[f.key]));
     });
     rows.push(row);
   });
@@ -1251,6 +1398,7 @@ if(loadState()){
 } else {
   loadPresetData(false);
 }
+saveState();
 navigate('home');
 </script>
 </body>
