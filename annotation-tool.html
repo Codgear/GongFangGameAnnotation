@@ -57,6 +57,13 @@
   .list-head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border);flex-wrap:wrap}
   .list-head h2{font-size:15px;font-weight:700}
   .list-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .batch-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 18px;background:var(--primary-soft);border-bottom:1px solid #c7d2fe;font-size:13px;color:#3730a3}
+  .batch-bar.hidden{display:none}
+  .batch-count{font-weight:600}
+  .batch-hint{font-size:12px;color:#6366f1}
+  .batch-actions{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .check-cell{width:40px;text-align:center;padding-left:14px;padding-right:6px}
+  .row-check,#homeCheckAll{width:15px;height:15px;accent-color:var(--primary);cursor:pointer;vertical-align:middle}
   .progress-mini{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2)}
   .progress-bar{height:8px;background:#eef2f7;border-radius:999px;overflow:hidden}
   .progress-mini .progress-bar{width:120px}
@@ -68,6 +75,10 @@
   tbody tr:hover{background:#fafbff}
   tr.row-pending{background:#fffdf5}
   tr.row-pending:hover{background:#fffbeb}
+  tr.row-selected{background:#f5f7ff}
+  tr.row-selected:hover{background:#eef2ff}
+  tr.row-pending.row-selected{background:#fffbeb}
+  tr.row-pending.row-selected:hover{background:#fef3c7}
   .t-name{font-weight:600;font-size:14px}
   .t-dim{font-size:12px;color:var(--text);word-break:break-word}
   .t-modid{font-size:11.5px;color:var(--text-3);font-family:ui-monospace,Menlo,Consolas,monospace}
@@ -323,6 +334,7 @@ let filters = { __q:'', __status:'' };
 let queueSearch = '';
 let homePage = 1;
 let pageSize = 10;
+let homeSelected = new Set();
 let dimSelected = null;
 let dimDraft = null;
 
@@ -557,22 +569,29 @@ function renderHome(){
           <option value="unannotated" ${filters.__status === 'unannotated' ? 'selected' : ''}>未标注</option>
         </select>
         <button class="btn btn-mini" data-action="reset-filters">重置筛选</button>
-        <span class="muted" style="margin-left:auto">支持按全部标注维度筛选</span>
       </div>
       <div class="filter-grid">${dimensions.map(filterControlHtml).join('') || '<div class="muted">暂无标注维度，请前往「维度管理」添加</div>'}</div>
     </div>
     <div class="panel">
       <div class="list-head">
-        <h2>玩法列表 <span class="muted" id="tableCount"></span></h2>
-        <div class="progress-mini">整体进度 <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div> <span id="progressPct">0%</span></div>
+        <h2>玩法列表</h2>
         <div class="list-actions">
           <button class="btn btn-mini" data-action="preset">载入预设玩法</button>
           <button class="btn btn-mini btn-ghost-danger" data-action="clear">清空数据</button>
         </div>
       </div>
+      <div class="batch-bar hidden" id="batchBar">
+        <span class="batch-count" id="batchCount">已选 0 个玩法</span>
+        <span class="batch-hint" id="batchHint"></span>
+        <div class="batch-actions">
+          <button class="btn btn-mini btn-primary" data-action="batch-pending" id="batchPendingBtn">批量发起标注</button>
+          <button class="btn btn-mini" data-action="batch-clear">取消选择</button>
+        </div>
+      </div>
       <div class="table-wrap">
         <table>
           <thead><tr>
+            <th class="check-cell"><input type="checkbox" id="homeCheckAll" title="全选当前页" aria-label="全选当前页"></th>
             <th style="width:46px">#</th>
             <th>玩法</th>
             <th style="width:110px">品类</th>
@@ -590,11 +609,11 @@ function renderHome(){
   </div>`;
 
   const searchEl = $('#homeSearch');
-  searchEl.addEventListener('input', e => { filters.__q = e.target.value; homePage = 1; updateHomeResults(); });
+  searchEl.addEventListener('input', e => { filters.__q = e.target.value; homePage = 1; homeSelected.clear(); updateHomeResults(); });
   const statusEl = $('#statusFilter');
-  statusEl.addEventListener('change', e => { filters.__status = e.target.value; homePage = 1; updateHomeResults(); });
+  statusEl.addEventListener('change', e => { filters.__status = e.target.value; homePage = 1; homeSelected.clear(); updateHomeResults(); });
   app.querySelectorAll('[data-filter]').forEach(el => {
-    const handler = () => { filters[el.dataset.filter] = el.value; homePage = 1; updateHomeResults(); };
+    const handler = () => { filters[el.dataset.filter] = el.value; homePage = 1; homeSelected.clear(); updateHomeResults(); };
     el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', handler);
   });
   updateHomeResults();
@@ -638,9 +657,12 @@ function homeRowHtml(p, idx){
   const total = dimensions.length;
   const pct = total ? Math.round(filled / total * 100) : 0;
   const inQueue = pendingIds.includes(p.modid);
+  const selected = homeSelected.has(p.modid);
+  const rowCls = [inQueue ? 'row-pending' : '', selected ? 'row-selected' : ''].filter(Boolean).join(' ');
   const badgeHtml = statusBadgeHtml(p.modid);
   const dimCell = text => text ? `<div class="t-dim">${esc(text)}</div>` : '<span class="muted">—</span>';
-  return `<tr class="${inQueue ? 'row-pending' : ''}">
+  return `<tr class="${rowCls}">
+    <td class="check-cell"><input type="checkbox" class="row-check" data-modid="${esc(p.modid)}" ${selected ? 'checked' : ''} aria-label="选择 ${esc(p.name || p.modid)}"></td>
     <td>${idx + 1}</td>
     <td><div class="t-name">${esc(p.name) || '(未命名)'}</div><div class="t-modid">${esc(p.modid)}</div></td>
     <td>${dimCell(homeDimText(p.modid, ['玩法品类', '品类']))}</td>
@@ -700,26 +722,67 @@ function renderHomePager(list){
   pager.classList.remove('hidden');
 }
 
+function pruneHomeSelection(){
+  const valid = new Set(playlist.map(p => p.modid));
+  [...homeSelected].forEach(id => { if(!valid.has(id)) homeSelected.delete(id); });
+}
+
+function getHomePageList(list){
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  if(homePage > totalPages) homePage = totalPages;
+  if(homePage < 1) homePage = 1;
+  const offset = (homePage - 1) * pageSize;
+  return list.slice(offset, offset + pageSize);
+}
+
+function updateHomeSelectionUI(pageList){
+  const ids = pageList.map(p => p.modid);
+  const count = homeSelected.size;
+  const bar = $('#batchBar');
+  if(bar) bar.classList.toggle('hidden', count === 0);
+  const countEl = $('#batchCount');
+  if(countEl) countEl.textContent = `已选 ${count} 个玩法`;
+  const toAdd = [...homeSelected].filter(id => !pendingIds.includes(id));
+  const hintEl = $('#batchHint');
+  if(hintEl){
+    if(!count) hintEl.textContent = '';
+    else if(!toAdd.length) hintEl.textContent = '所选玩法均已在待标注队列中';
+    else if(toAdd.length < count) hintEl.textContent = `${count - toAdd.length} 个已在待标注队列中，将加入其余 ${toAdd.length} 个`;
+    else hintEl.textContent = '';
+  }
+  const btn = $('#batchPendingBtn');
+  if(btn){
+    btn.disabled = count === 0 || toAdd.length === 0;
+    btn.title = (count > 0 && toAdd.length === 0) ? '所选玩法均已在待标注队列中' : '';
+  }
+  const all = $('#homeCheckAll');
+  if(all){
+    const selectedOnPage = ids.filter(id => homeSelected.has(id)).length;
+    all.checked = ids.length > 0 && selectedOnPage === ids.length;
+    all.indeterminate = selectedOnPage > 0 && selectedOnPage < ids.length;
+    all.disabled = ids.length === 0;
+  }
+}
+
 function updateHomeResults(){
   const tbody = $('#homeTbody');
   if(!tbody) return;
+  pruneHomeSelection();
   const list = getFilteredPlaylist();
+  let pageList = [];
   if(!playlist.length){
     homePage = 1;
-    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-hint">暂无玩法数据，点击「载入预设玩法」载入预设列表</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9"><div class="empty-hint">暂无玩法数据，点击「载入预设玩法」载入预设列表</div></td></tr>';
   } else if(!list.length){
     homePage = 1;
-    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-hint">没有符合筛选条件的玩法</div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9"><div class="empty-hint">没有符合筛选条件的玩法</div></td></tr>';
   } else {
-    const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
-    if(homePage > totalPages) homePage = totalPages;
-    if(homePage < 1) homePage = 1;
+    pageList = getHomePageList(list);
     const offset = (homePage - 1) * pageSize;
-    tbody.innerHTML = list.slice(offset, offset + pageSize).map((p, i) => homeRowHtml(p, offset + i)).join('');
+    tbody.innerHTML = pageList.map((p, i) => homeRowHtml(p, offset + i)).join('');
   }
   renderHomePager(list);
-  const countEl = $('#tableCount');
-  if(countEl) countEl.textContent = playlist.length ? `共 ${list.length} / ${playlist.length} 条` : '';
+  updateHomeSelectionUI(pageList);
   updateHomeStats();
 }
 
@@ -738,13 +801,6 @@ function updateHomeStats(){
   set('statPending', pending);
   set('statAnnotated', annotated);
   set('statUnannotated', unannotated);
-  let filledSum = 0;
-  playlist.forEach(p => filledSum += countFilled(p.modid));
-  const denom = total * dimensions.length;
-  const pct = denom ? Math.round(filledSum / denom * 100) : 0;
-  set('progressPct', pct + '%');
-  const fill = $('#progressFill');
-  if(fill) fill.style.width = pct + '%';
 }
 
 /* ============ 玩法交互 ============ */
@@ -760,6 +816,20 @@ function togglePending(modid){
   saveState();
   updateHomeResults();
   updateTabs();
+}
+
+function batchAddPending(){
+  const selected = [...homeSelected].filter(id => playlist.some(p => p.modid === id));
+  if(!selected.length) return;
+  const toAdd = selected.filter(id => !pendingIds.includes(id));
+  if(!toAdd.length){ toast('所选玩法均已在待标注队列中'); return; }
+  toAdd.forEach(id => pendingIds.push(id));
+  homeSelected.clear();
+  saveState();
+  updateHomeResults();
+  updateTabs();
+  const skipped = selected.length - toAdd.length;
+  toast(`已批量发起标注 ${toAdd.length} 个玩法` + (skipped ? `（${skipped} 个已在待标注队列中）` : ''), 'success');
 }
 
 function openDetail(modid){
@@ -1397,6 +1467,7 @@ function restoreDims(){
 /* ============ 预设与清空 ============ */
 function loadPresetData(keepAnnotations){
   homePage = 1;
+  homeSelected.clear();
   const old = keepAnnotations ? annotations : {};
   playlist = PRESET_PLAYLIST.map(p => ({ modid:p.modid, name:p.name }));
   annotations = {};
@@ -1421,6 +1492,7 @@ function clearData(){
   pendingIds = [];
   currentModid = null;
   homePage = 1;
+  homeSelected.clear();
   saveState();
   navigate('home');
   toast('数据已清空');
@@ -1429,6 +1501,7 @@ function clearData(){
 function resetFilters(){
   filters = { __q:'', __status:'' };
   homePage = 1;
+  homeSelected.clear();
   renderHome();
 }
 
@@ -1439,6 +1512,8 @@ app.addEventListener('click', e => {
   const act = btn.dataset.action;
   if(act === 'detail'){ openDetail(btn.dataset.id); return; }
   if(act === 'toggle-pending'){ togglePending(btn.dataset.id); return; }
+  if(act === 'batch-pending'){ batchAddPending(); return; }
+  if(act === 'batch-clear'){ homeSelected.clear(); updateHomeResults(); return; }
   if(act === 'go-home'){ navigate('home'); return; }
   if(act === 'reset-filters'){ resetFilters(); return; }
   if(act === 'preset'){ loadPreset(); return; }
@@ -1507,6 +1582,20 @@ app.addEventListener('click', e => {
   updateHomeResults();
 });
 app.addEventListener('change', e => {
+  if(e.target.id === 'homeCheckAll'){
+    const pageList = getHomePageList(getFilteredPlaylist());
+    if(e.target.checked) pageList.forEach(p => homeSelected.add(p.modid));
+    else pageList.forEach(p => homeSelected.delete(p.modid));
+    updateHomeResults();
+    return;
+  }
+  if(e.target.classList.contains('row-check')){
+    const id = e.target.dataset.modid;
+    if(e.target.checked) homeSelected.add(id);
+    else homeSelected.delete(id);
+    updateHomeResults();
+    return;
+  }
   if(e.target.id !== 'pageSizeSel') return;
   const n = Number(e.target.value);
   if(!Number.isFinite(n) || n <= 0) return;
