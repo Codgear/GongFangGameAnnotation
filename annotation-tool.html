@@ -235,12 +235,21 @@
   .icon-btn{width:30px;height:30px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--text-2);font-size:13px}
   .icon-btn:hover{background:#f8fafc;color:var(--text)}
   .modal-body{padding:18px 20px;overflow-y:auto}
-  .detail-placeholder{border:2px dashed #cbd5e1;border-radius:10px;padding:20px;text-align:center;color:var(--text-2);font-size:13px;margin-bottom:16px;background:#f8fafc;line-height:1.8}
-  .detail-placeholder span{font-size:12px;color:var(--text-3)}
-  .detail-tags{display:flex;flex-direction:column;gap:8px}
-  .detail-tag{display:flex;gap:10px;font-size:13px;padding:8px 10px;background:#f8fafc;border-radius:8px}
-  .dt-key{flex:0 0 110px;color:var(--text-2)}
-  .dt-val{font-weight:500;word-break:break-word}
+  .modal-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-top:1px solid var(--border);background:#f8fafc;flex-wrap:wrap}
+  .detail-foot-hint{font-size:12px;color:var(--text-2);line-height:1.6;flex:1;min-width:180px}
+  .detail-foot-actions{display:flex;gap:8px;flex-shrink:0}
+  .btn-amber{color:#b45309;border-color:#fde68a;background:#fffbeb}
+  .btn-amber:hover{background:#fef3c7;border-color:#fcd34d}
+  .detail-status{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
+  .detail-progress{font-size:12px;color:var(--text-2)}
+  .detail-dims{display:flex;flex-direction:column;gap:8px}
+  .detail-dim{border:1px solid #eef2f7;background:#f8fafc;border-radius:9px;padding:10px 12px}
+  .detail-dim.is-empty{background:#fff;border-style:dashed}
+  .detail-dim-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .detail-dim-key{font-size:13px;font-weight:600;color:var(--text)}
+  .detail-dim-remark{font-size:12px;color:var(--text-2);margin-top:2px;line-height:1.6}
+  .detail-dim-val{font-size:13px;font-weight:500;margin-top:6px;word-break:break-word;line-height:1.7}
+  .detail-dim-val.empty{color:var(--text-3);font-weight:400}
   .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:11px 20px;border-radius:10px;font-size:13px;box-shadow:var(--shadow-lg);z-index:999;opacity:0;pointer-events:none;transition:opacity .2s}
   .toast.show{opacity:1}
   .toast.error{background:#dc2626}
@@ -832,43 +841,77 @@ function batchAddPending(){
   toast(`已批量发起标注 ${toAdd.length} 个玩法` + (skipped ? `（${skipped} 个已在待标注队列中）` : ''), 'success');
 }
 
+function detailDimHtml(f, val){
+  const filled = isFilled(val);
+  const max = Number(f.max) || 2;
+  const tagClass = f.type === 'multi' ? 'multi' : (f.type === 'text' ? 'text' : (f.type === 'playlist_ref' ? 'ref' : 'single'));
+  const tagText = f.type === 'multi' ? `多选·最多${max}个` : (f.type === 'text' ? '文本' : (f.type === 'playlist_ref' ? '搜索选择' : (f.type === 'single_free' ? '单选·可补充' : '单选')));
+  const text = filled ? formatValue(f, val) : '';
+  return `<div class="detail-dim ${filled ? '' : 'is-empty'}">
+    <div class="detail-dim-head">
+      <span class="detail-dim-key">${esc(f.key)}${f.required ? '<em class="req-star" title="必填">*</em>' : ''}</span>
+      <span class="tag ${tagClass}">${esc(tagText)}</span>
+    </div>
+    ${f.remark ? `<div class="detail-dim-remark">${esc(f.remark)}</div>` : ''}
+    <div class="detail-dim-val ${filled ? '' : 'empty'}">${filled ? esc(text) : '未填写'}</div>
+  </div>`;
+}
+
 function openDetail(modid){
-  const p = playlist.find(x => x.modid === modid);
-  if(!p) return;
-  const a = annotations[modid] || {};
-  const filledDims = dimensions.filter(d => isFilled(a[d.key]));
-  let tagsHtml = '';
-  if(filledDims.length){
-    tagsHtml = filledDims.map(d => {
-      const v = a[d.key];
-      const text = formatValue(d, v);
-      return `<div class="detail-tag"><span class="dt-key">${esc(d.key)}</span><span class="dt-val">${esc(text)}</span></div>`;
-    }).join('');
-  } else {
-    tagsHtml = '<div class="muted">该玩法暂无标注信息</div>';
-  }
-  const statusHtml = statusBadgeHtml(modid);
+  if(!playlist.some(x => x.modid === modid)) return;
+  document.querySelectorAll('.modal-mask').forEach(m => { if(typeof m._close === 'function') m._close(); else m.remove(); });
   const mask = document.createElement('div');
   mask.className = 'modal-mask';
-  mask.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
-    <div class="modal-head">
-      <div>
-        <h3>${esc(p.name) || '(未命名)'}</h3>
-        <div class="t-modid">modid：${esc(p.modid)}</div>
-        <div style="margin-top:6px">${statusHtml}</div>
-      </div>
-      <button class="icon-btn" id="detailClose" title="关闭">✕</button>
-    </div>
-    <div class="modal-body">
-      <div class="detail-placeholder">玩法详情页（示意）<br><span>此处可展示玩法截图、玩法介绍、视频等信息，本 Demo 暂不实现详情页功能。</span></div>
-      <div class="detail-tags">${tagsHtml}</div>
-    </div>
-  </div>`;
   document.body.appendChild(mask);
-  const close = () => { mask.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => { if(e.key === 'Escape') close(); };
+  const close = () => { mask.remove(); document.removeEventListener('keydown', onKey); };
+  mask._close = close;
+
+  const renderDetail = () => {
+    const p = playlist.find(x => x.modid === modid);
+    if(!p){ close(); return; }
+    const a = annotations[modid] || {};
+    const total = dimensions.length;
+    const filled = countFilled(modid);
+    const inQueue = pendingIds.includes(modid);
+    const dimsHtml = total
+      ? dimensions.map(d => detailDimHtml(d, a[d.key])).join('')
+      : '<div class="muted">暂无标注维度，请前往「维度管理」添加维度及取值。</div>';
+    const prevBody = mask.querySelector('.modal-body');
+    const prevScroll = prevBody ? prevBody.scrollTop : 0;
+    mask.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="玩法详情">
+      <div class="modal-head">
+        <div>
+          <h3>${esc(p.name) || '(未命名)'}</h3>
+          <div class="t-modid">modid：${esc(p.modid)}</div>
+          <div class="detail-status">${statusBadgeHtml(modid)}<span class="detail-progress" id="detailProgress">已填写 ${filled} / ${total} 个维度</span></div>
+        </div>
+        <button class="icon-btn" id="detailClose" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="detail-dims" id="detailDims">${dimsHtml}</div>
+      </div>
+      <div class="modal-foot">
+        <div class="detail-foot-hint" id="detailHint">${inQueue ? '该玩法已在待标注队列中，可前往「标注工作台」查看或继续编辑。' : '发起标注后将加入待标注队列，可在「标注工作台」中查看或填写。'}</div>
+        <div class="detail-foot-actions">
+          <button class="btn btn-mini" id="detailCloseBtn">关闭</button>
+          <button class="btn btn-mini ${inQueue ? 'btn-amber' : 'btn-primary'}" id="detailPendingBtn">${inQueue ? '取消待标注' : '发起标注'}</button>
+        </div>
+      </div>
+    </div>`;
+    const nextBody = mask.querySelector('.modal-body');
+    if(nextBody && prevScroll) nextBody.scrollTop = prevScroll;
+  };
+
   document.addEventListener('keydown', onKey);
-  mask.addEventListener('click', e => { if(e.target === mask || e.target.closest('#detailClose')) close(); });
+  renderDetail();
+  mask.addEventListener('click', e => {
+    if(e.target === mask || e.target.closest('#detailClose') || e.target.closest('#detailCloseBtn')){ close(); return; }
+    if(e.target.closest('#detailPendingBtn')){
+      togglePending(modid);
+      renderDetail();
+    }
+  });
 }
 
 /* ============ 标注工作台 ============ */
